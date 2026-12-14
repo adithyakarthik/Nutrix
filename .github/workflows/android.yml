@@ -24,11 +24,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      # ubuntu-latest ships the Android SDK pre-installed (platform 35 and build-tools 35.x
+      # included) at $ANDROID_HOME, so no setup action is needed. A third-party action here
+      # previously failed outright trying to install the long-removed legacy "tools" package —
+      # not anything in this repo, just that action reaching for a package Google's SDK
+      # repository no longer serves. Simplest fix is not depending on it at all.
+      - name: Confirm the preinstalled Android SDK has what we need
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" | grep -x "android-35"
+          ls "$ANDROID_HOME/build-tools" | grep "^35\."
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
