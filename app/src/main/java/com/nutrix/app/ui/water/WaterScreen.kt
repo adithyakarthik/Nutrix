@@ -19,24 +19,34 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -62,15 +72,37 @@ fun WaterScreen(onBack: () -> Unit) {
     val container = rememberAppContainer()
     val viewModel: WaterViewModel = viewModel(factory = WaterViewModel.factory(container))
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val accents = LocalNutrixAccents.current
     val advice = state.advice
     val plan = state.reminderPlan
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val notificationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         rememberPermissionState(Manifest.permission.POST_NOTIFICATIONS)
     } else {
         null
+    }
+
+    // The exact-alarm and battery-optimization flags live in Android's settings, not Nutrix's
+    // own state, so they are re-read on first composition and again whenever the user comes
+    // back from the system screen that grants them.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        viewModel.refreshSystemState(context)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshSystemState(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(message) {
+        message?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearMessage()
+        }
     }
 
     Scaffold(
@@ -80,6 +112,7 @@ fun WaterScreen(onBack: () -> Unit) {
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") } },
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -205,6 +238,29 @@ fun WaterScreen(onBack: () -> Unit) {
                         )
                     }
 
+                    if (state.settings.remindersEnabled && !state.systemState.canScheduleExact) {
+                        Spacer(Modifier.height(12.dp))
+                        InfoBanner(
+                            title = "Reminders may drift",
+                            text = "Android revoked Nutrix's exact-alarm permission, which is what keeps the " +
+                                "gap between reminders accurate instead of wandering by several minutes.",
+                            tone = BannerTone.WARNING,
+                            actionLabel = "Fix in settings",
+                            onAction = { viewModel.requestExactAlarmPermission(context) },
+                        )
+                    }
+
+                    if (state.settings.remindersEnabled && !state.systemState.ignoringBatteryOptimizations) {
+                        Spacer(Modifier.height(12.dp))
+                        InfoBanner(
+                            text = "Your phone's battery saver can delay or skip reminders while Nutrix " +
+                                "is in the background. Exempting it fixes that.",
+                            tone = BannerTone.INFO,
+                            actionLabel = "Exempt Nutrix",
+                            onAction = { viewModel.requestIgnoreBatteryOptimizations(context) },
+                        )
+                    }
+
                     if (state.settings.remindersEnabled) {
                         Spacer(Modifier.height(16.dp))
                         Text(
@@ -269,6 +325,37 @@ fun WaterScreen(onBack: () -> Unit) {
                             },
                         )
                     }
+                }
+            }
+
+            item {
+                NutrixCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Watch, contentDescription = null, tint = accents.water)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Buzz on your watch", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Noise doesn't publish an app SDK, so reminders reach your watch the " +
+                                    "same way every notification does: your watch's companion app mirrors " +
+                                    "it over Bluetooth.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "One-time setup: open your Noise Health app → Notifications → turn on Nutrix " +
+                            "(or \"all apps\"). Menu wording varies by app version, but it's always under " +
+                            "notification sync.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.sendTestBuzz(context) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Send a test reminder now") }
                 }
             }
 

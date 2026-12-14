@@ -18,16 +18,29 @@ object WaterNotifications {
 
     const val CHANNEL_ID = "water_reminders"
     const val NOTIFICATION_ID = 4201
+    const val TEST_NOTIFICATION_ID = 4203
+
+    /**
+     * A short double-pulse. Most smartwatch companion apps — Noise's included — mirror a
+     * notification's own vibration onto the watch rather than inventing their own pattern, so
+     * this is also effectively "the buzz pattern you feel on your wrist".
+     */
+    private val VIBRATION_PATTERN = longArrayOf(0, 220, 120, 220)
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.water_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
+            // HIGH rather than DEFAULT: several watch-companion apps (Noise's Health app
+            // included) only mirror notifications they consider important, and HIGH is also
+            // what makes Android show a heads-up banner instead of silently filing it away.
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.water_channel_description)
             setShowBadge(true)
+            enableVibration(true)
+            vibrationPattern = VIBRATION_PATTERN
         }
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
@@ -78,14 +91,11 @@ object WaterNotifications {
             "${formatLitres(consumedMl)} of ${formatLitres(goalMl)} so far — ${formatLitres(remaining)} to go."
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_water_notification)
+        val notification = baseBuilder(context)
             .setContentTitle("Time for $amountMl ml of water")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(openApp)
-            .setAutoCancel(true)
             .setProgress(goalMl.coerceAtLeast(1), consumedMl.coerceAtMost(goalMl), false)
             .addAction(R.drawable.ic_water_notification, "Drank $amountMl ml", logIntent)
             .addAction(R.drawable.ic_water_notification, "Snooze 15 min", snoozeIntent)
@@ -94,9 +104,38 @@ object WaterNotifications {
         runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
     }
 
+    /**
+     * Fires one notification immediately, independent of the reminder schedule, so the user can
+     * check whether their watch buzzes without waiting for the next real reminder.
+     */
+    fun showTestReminder(context: Context): Boolean {
+        if (!hasPermission(context)) return false
+        val notification = baseBuilder(context)
+            .setContentTitle("Nutrix test buzz 💧")
+            .setContentText("If your watch didn't just vibrate, check notification mirroring is on for Nutrix in your Noise app.")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "This is a manual test, not a real reminder — it doesn't count against your water log. " +
+                        "If your watch didn't just vibrate, open your watch's companion app, find its " +
+                        "notification settings, and make sure Nutrix (or \"all apps\") is enabled there.",
+                ),
+            )
+            .build()
+        return runCatching { NotificationManagerCompat.from(context).notify(TEST_NOTIFICATION_ID, notification) }
+            .isSuccess
+    }
+
     fun cancel(context: Context) {
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
+
+    private fun baseBuilder(context: Context): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_water_notification)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVibrate(VIBRATION_PATTERN)
+            .setAutoCancel(true)
 
     private fun formatLitres(ml: Int): String =
         if (ml < 1000) "$ml ml" else String.format("%.1f L", ml / 1000.0)

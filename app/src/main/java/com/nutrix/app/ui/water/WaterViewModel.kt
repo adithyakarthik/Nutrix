@@ -13,19 +13,33 @@ import com.nutrix.app.model.WaterLogEntry
 import com.nutrix.app.model.WaterSettings
 import com.nutrix.app.nutrition.ReminderPlan
 import com.nutrix.app.nutrition.WaterCalculator
+import com.nutrix.app.water.WaterNotifications
 import com.nutrix.app.water.WaterReminderScheduler
 import java.time.LocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/**
+ * Whatever the OS currently thinks about Nutrix's ability to fire alarms. Not derived from any
+ * app data, so it is refreshed imperatively — on screen entry and again whenever the user comes
+ * back from a system settings screen, since that is the only moment it can have changed.
+ */
+data class SystemReminderState(
+    val canScheduleExact: Boolean = true,
+    val ignoringBatteryOptimizations: Boolean = true,
+)
 
 data class WaterUiState(
     val profile: UserProfile = UserProfile(),
     val settings: WaterSettings = WaterSettings(),
     val consumedMl: Int = 0,
     val entries: List<WaterLogEntry> = emptyList(),
+    val systemState: SystemReminderState = SystemReminderState(),
 ) {
     val advice: WaterAdvice get() = WaterCalculator.advise(profile, settings.dailyGoalMl)
     val reminderPlan: ReminderPlan get() = WaterCalculator.planReminders(settings)
@@ -36,15 +50,47 @@ data class WaterUiState(
 class WaterViewModel(private val container: AppContainer) : ViewModel() {
 
     private val today = LocalDate.now()
+    private val _systemState = MutableStateFlow(SystemReminderState())
 
     val state: StateFlow<WaterUiState> = combine(
         container.profileRepository.profile,
         container.waterRepository.settings,
         container.waterRepository.observeDayTotal(today),
         container.waterRepository.observeDay(today),
-    ) { profile, settings, consumed, entries ->
-        WaterUiState(profile, settings, consumed, entries)
+        _systemState,
+    ) { profile, settings, consumed, entries, systemState ->
+        WaterUiState(profile, settings, consumed, entries, systemState)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), WaterUiState())
+
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    fun clearMessage() {
+        _message.value = null
+    }
+
+    /** Re-reads the OS-level alarm/battery state. Call on screen entry and on resume. */
+    fun refreshSystemState(context: Context) {
+        _systemState.value = SystemReminderState(
+            canScheduleExact = WaterReminderScheduler.canScheduleExact(context),
+            ignoringBatteryOptimizations = WaterReminderScheduler.isIgnoringBatteryOptimizations(context),
+        )
+    }
+
+    fun requestExactAlarmPermission(context: Context) = WaterReminderScheduler.requestExactAlarmPermission(context)
+
+    fun requestIgnoreBatteryOptimizations(context: Context) =
+        WaterReminderScheduler.requestIgnoreBatteryOptimizations(context)
+
+    /** Fires one notification right now, outside the schedule, so a watch pairing can be tested. */
+    fun sendTestBuzz(context: Context) {
+        val sent = WaterNotifications.showTestReminder(context)
+        _message.value = if (sent) {
+            "Test buzz sent. If your watch didn't vibrate, check notification mirroring for Nutrix in your watch's app."
+        } else {
+            "Notifications are blocked for Nutrix — allow them first."
+        }
+    }
 
     fun log(amountMl: Int) {
         viewModelScope.launch { container.waterRepository.log(amountMl) }

@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** WorkManager survives reboots, but a re-install or a cleared queue does not — so re-arm here. */
+/** Exact alarms are cleared by a reboot — Android makes no promise otherwise — so re-arm here. */
 class BootCompletedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
