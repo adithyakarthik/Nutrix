@@ -24,6 +24,10 @@ interface DiaryDao {
     @Query("SELECT * FROM diary_entries ORDER BY loggedAtEpochMs DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<DiaryEntryEntity>>
 
+    /** One-shot version of [observeRange], for the streak and trend history which reads once. */
+    @Query("SELECT * FROM diary_entries WHERE epochDay BETWEEN :from AND :to")
+    suspend fun entriesBetween(from: Long, to: Long): List<DiaryEntryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: DiaryEntryEntity): Long
 
@@ -71,6 +75,10 @@ interface WaterDao {
 
     @Query("SELECT * FROM water_log WHERE epochDay BETWEEN :from AND :to")
     fun observeRange(from: Long, to: Long): Flow<List<WaterLogEntity>>
+
+    /** One-shot version of [observeRange], for the streak and trend history which reads once. */
+    @Query("SELECT * FROM water_log WHERE epochDay BETWEEN :from AND :to")
+    suspend fun entriesBetween(from: Long, to: Long): List<WaterLogEntity>
 
     @Insert
     suspend fun insert(entry: WaterLogEntity): Long

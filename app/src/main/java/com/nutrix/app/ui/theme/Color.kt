@@ -99,6 +99,7 @@ data class NutrixAccents(
     val mineral: Color,
     val warning: Color,
     val success: Color,
+    val streak: Color,
 ) {
     fun forNutrient(nutrient: Nutrient): Color = when (nutrient) {
         Nutrient.ENERGY -> energy
@@ -125,6 +126,7 @@ val LightAccents = NutrixAccents(
     mineral = Color(0xFF3B7C8C),
     warning = Color(0xFFB4690E),
     success = Color(0xFF2E7D46),
+    streak = Color(0xFFE2572B),
 )
 
 val DarkAccents = NutrixAccents(
@@ -138,6 +140,7 @@ val DarkAccents = NutrixAccents(
     mineral = Color(0xFF8FD0E0),
     warning = Color(0xFFFFC46B),
     success = Color(0xFF8CD6A8),
+    streak = Color(0xFFFF8A65),
 )
 
 val LocalNutrixAccents = staticCompositionLocalOf { LightAccents }

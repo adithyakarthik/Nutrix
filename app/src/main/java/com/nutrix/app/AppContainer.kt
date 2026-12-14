@@ -13,6 +13,7 @@ import com.nutrix.app.data.repository.DiaryRepository
 import com.nutrix.app.data.repository.FoodSearchRepository
 import com.nutrix.app.data.repository.NutritionRepository
 import com.nutrix.app.data.repository.ProfileRepository
+import com.nutrix.app.data.repository.ProgressRepository
 import com.nutrix.app.data.repository.RecipeRepository
 import com.nutrix.app.data.repository.WaterRepository
 import kotlinx.coroutines.flow.first
@@ -69,6 +70,7 @@ class AppContainer(context: Context) {
     val diaryRepository = DiaryRepository(database.diaryDao())
     val recipeRepository = RecipeRepository(database.recipeDao())
     val waterRepository = WaterRepository(database.waterDao(), preferences)
+    val progressRepository = ProgressRepository(database.diaryDao(), database.waterDao())
     val chatRepository = ChatRepository(database.chatDao(), claudeClient)
     val profileRepository = ProfileRepository(preferences, claudeClient)
 }

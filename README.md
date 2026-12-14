@@ -43,11 +43,26 @@ refuses to guess and tells you to get clinical numbers.
 first, then Claude, then a bundled offline table), scales it, and costs the whole dish. Log a
 serving in one tap whenever you make it.
 
-**Water.** A goal derived from your bodyweight, age and training load, with a safe band around
-it. Set your own number and Nutrix tells you plainly whether it is too low, sensible, or high
-enough to be dangerous. Reminders are spaced on a gap and per-drink amount you control, and the
-app checks the two actually add up to the goal inside your waking hours — and proposes a pairing
-that does when they do not.
+**Water, on an exact schedule.** A goal derived from your bodyweight, age and training load, with
+a safe band around it. Set your own number and Nutrix tells you plainly whether it is too low,
+sensible, or high enough to be dangerous. Reminders run on `AlarmManager.setExactAndAllowWhileIdle`
+rather than a background job — the gap and per-drink amount are yours to set, and the app checks
+the two actually add up to the goal inside your waking hours, proposing a pairing that does when
+they do not. Settings also exposes the Android permissions (exact alarms, battery optimization)
+that keep a schedule from drifting, with a one-tap fix when either is missing.
+
+**Buzzes on your watch.** Noise — like every other budget smartwatch brand — publishes no
+developer SDK for third-party apps. What it does support, same as Mi Band, Amazfit and the rest,
+is notification mirroring: its companion app relays your phone's notifications to the watch over
+Bluetooth. Nutrix's reminders are tuned for that — high-importance channel, an explicit vibration
+pattern, `CATEGORY_REMINDER` — and the Water screen has a one-tap "send a test reminder now"
+button plus the exact steps to turn mirroring on, so you can verify the buzz without waiting for
+the next scheduled nudge.
+
+**Streaks and a weekly trend.** A day counts toward the streak once it clears both the protein and
+water goals — the two numbers that matter most if you lift — and the count updates the moment you
+clear them, not at midnight. The home screen also charts the last seven days of calories against
+target, so a bad day reads as one bar, not a bad week.
 
 **Ask Nutrix.** A chatbot that knows what you logged today, what your targets are, and where you
 are short. It searches the web when the answer depends on current evidence, and it says "ask your
@@ -148,7 +163,7 @@ app/src/main/java/com/nutrix/app/
 │   ├── remote/       Claude client, USDA client, prompts and tool schemas, offline table
 │   └── repository/   Source precedence, caching, and everything the UI talks to
 ├── ui/               Compose screens, one package per feature, Material 3 theme
-├── water/            WorkManager reminder chain, notifications, boot receiver
+├── water/            Exact-alarm reminder chain, notifications, boot receiver
 ├── util/             Image preparation for the vision call, shared JSON config
 └── AppContainer.kt   The whole dependency graph, by hand, in one file
 ```
@@ -161,8 +176,10 @@ Java SDK: the SDK is heavy for an APK and assumes the key sits on the machine ma
 which is precisely what a mobile client must not do. Requests use a strict tool schema, so a
 malformed answer fails loudly instead of silently logging 400 g of protein.
 
-Reminders are a self-rescheduling one-time WorkManager job rather than a periodic one: the gap is
-a user setting that has to be honoured exactly and must stop at the end of their waking window.
+Reminders run on a self-rescheduling exact `AlarmManager` alarm rather than WorkManager: the gap
+is a user setting that has to land on the minute, and WorkManager's own Doze-batching is what made
+an earlier version of this feel irregular. Each alarm reschedules the next one when it fires, and
+survives a reboot via a boot receiver.
 
 ### Continuous integration
 
@@ -180,15 +197,21 @@ reminder spacing, nutrient arithmetic and storage round-trips.
 
 ## Status
 
-The app is feature-complete against its brief and the source is what is described above. It has
-**not been compiled or run on a device in the environment it was written in** — Google's Maven
-host, which serves the Android Gradle Plugin, the Android SDK and all of AndroidX, is blocked by
-that environment's network policy. Open it in Android Studio, let it sync, and fix anything the
-compiler flags before trusting it on a phone.
+CI builds and unit-tests every push to this branch and publishes a debug APK as a run artifact —
+see Actions. It has not yet been run on a physical device.
+
+**Wearables beyond notification mirroring.** Reading step counts or active calories *out of* a
+Noise watch — rather than sending buzzes *to* it — would go through Health Connect, the Android
+API every fitness brand (Noise included) uses for this instead of a bespoke per-brand SDK, since
+none publish one. It isn't built: the stable `connect-client` release requires bumping
+`compileSdk` to 36 and AGP to 8.9.1+, a coordinated version change with real risk of breaking the
+rest of the build, for a feature nobody had asked for yet (the actual ask was buzzes, which
+notification mirroring already covers). Worth a dedicated pass if you want it.
 
 Known gaps worth knowing about:
 
-- Barcode scanning is not implemented; packaged food goes through the camera or the recipe builder.
 - The diary keeps a reference to the captured photo in the app cache, so images can be evicted by
   Android while the log entry remains.
 - Ingredient lookups are cached per name forever; there is no cache invalidation yet.
+- Open Food Facts is crowd-sourced, so coverage of regional/Indian brands varies — if a scan comes
+  up empty, search by name instead, which also checks USDA and the bundled table.

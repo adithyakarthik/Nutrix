@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.nutrix.app.AppContainer
+import com.nutrix.app.data.repository.DayProgress
+import com.nutrix.app.data.repository.consecutiveStreak
 import com.nutrix.app.model.DiaryEntry
+import com.nutrix.app.model.GoalDirection
 import com.nutrix.app.model.Nutrient
 import com.nutrix.app.model.NutrientGoals
 import com.nutrix.app.model.NutrientProgress
@@ -26,6 +29,7 @@ data class HomeUiState(
     val entries: List<DiaryEntry> = emptyList(),
     val waterMl: Int = 0,
     val waterSettings: WaterSettings = WaterSettings(),
+    val history: List<DayProgress> = emptyList(),
     val isLoading: Boolean = true,
 ) {
     val consumed: Nutrients get() = Nutrients.sum(entries.map { it.nutrients })
@@ -42,10 +46,27 @@ data class HomeUiState(
     /** The nutrients furthest from target — what the dashboard should nag about. */
     val biggestGaps: List<NutrientProgress>
         get() = micronutrients
-            .filter { it.target != null && it.target > 0 && it.nutrient.direction == com.nutrix.app.model.GoalDirection.AT_LEAST }
+            .filter { it.target != null && it.target > 0 && it.nutrient.direction == GoalDirection.AT_LEAST }
             .sortedBy { it.fraction }
             .take(3)
             .filter { it.fraction < 0.6f }
+
+    /**
+     * The flame number. Full days (yesterday backward) always count; today counts the moment
+     * its own protein-and-water goals clear, so hitting them mid-afternoon visibly extends the
+     * streak right then instead of waiting for midnight.
+     */
+    val streakDays: Int
+        get() {
+            if (history.isEmpty()) return 0
+            val completedStreak = history.consecutiveStreak(from = 1)
+            return if (history.first().metGoal) completedStreak + 1 else completedStreak
+        }
+
+    val todayStreakSecured: Boolean get() = history.firstOrNull()?.metGoal == true
+
+    /** Last 7 days, oldest first, for the trend chart. */
+    val weekTrend: List<DayProgress> get() = history.take(7).reversed()
 }
 
 class HomeViewModel(private val container: AppContainer) : ViewModel() {
@@ -59,12 +80,14 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.waterRepository.observeDayTotal(today),
         container.waterRepository.settings,
     ) { profile, goals, entries, waterMl, waterSettings ->
+        val history = container.progressRepository.history(goals, waterSettings.dailyGoalMl)
         HomeUiState(
             profile = profile,
             goals = goals,
             entries = entries,
             waterMl = waterMl,
             waterSettings = waterSettings,
+            history = history,
             isLoading = false,
         )
     }.stateIn(

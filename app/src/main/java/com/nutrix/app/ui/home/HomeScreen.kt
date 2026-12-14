@@ -1,5 +1,6 @@
 package com.nutrix.app.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,10 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.NoMeals
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
@@ -34,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,9 +54,12 @@ import com.nutrix.app.ui.components.MicronutrientGrid
 import com.nutrix.app.ui.components.NutrixCard
 import com.nutrix.app.ui.components.ProgressBar
 import com.nutrix.app.ui.components.SectionHeader
+import com.nutrix.app.ui.components.WeeklyCalorieTrend
 import com.nutrix.app.ui.rememberAppContainer
 import com.nutrix.app.ui.theme.LocalNutrixAccents
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,16 +81,7 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text(greeting(), style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            state.profile.name.ifBlank { "Let's see today" },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
+                title = { Text("Nutrix", style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(onClick = onOpenGoals) { Icon(Icons.Default.Flag, "Goals") }
                     IconButton(onClick = onOpenProfile) { Icon(Icons.Default.Person, "Profile") }
@@ -103,6 +102,14 @@ fun HomeScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item {
+                HeroCard(
+                    name = state.profile.displayName,
+                    streakDays = state.streakDays,
+                    securedToday = state.todayStreakSecured,
+                )
+            }
+
             if (!state.profile.isComplete) {
                 item {
                     InfoBanner(
@@ -140,6 +147,19 @@ fun HomeScreen(
                     onQuickLog = viewModel::logWater,
                     onOpen = onOpenWater,
                 )
+            }
+
+            if (state.weekTrend.any { it.hasActivity }) {
+                item {
+                    NutrixCard {
+                        SectionHeader("This week", subtitle = "Calories against your target")
+                        WeeklyCalorieTrend(
+                            days = state.weekTrend,
+                            calorieTarget = state.goals.target(Nutrient.ENERGY),
+                            color = accents.energy,
+                        )
+                    }
+                }
             }
 
             if (state.biggestGaps.isNotEmpty()) {
@@ -247,6 +267,75 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+private val dateFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM")
+
+/**
+ * The one moment on the dashboard that is allowed to look deliberately designed rather than
+ * strictly functional: a greeting, today's date, and the streak — the number this whole feature
+ * exists to grow.
+ */
+@Composable
+private fun HeroCard(name: String, streakDays: Int, securedToday: Boolean) {
+    val accents = LocalNutrixAccents.current
+    val gradient = Brush.linearGradient(
+        listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
+        ),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(gradient, RoundedCornerShape(24.dp))
+            .padding(20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "${greeting()}, $name",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    LocalDate.now().format(dateFormatter),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                )
+            }
+            if (streakDays > 0) {
+                StreakBadge(days = streakDays, securedToday = securedToday, accentColor = accents.streak)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreakBadge(days: Int, securedToday: Boolean, accentColor: androidx.compose.ui.graphics.Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier = Modifier
+                .background(accentColor.copy(alpha = 0.18f), RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "$days",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = accentColor,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            if (securedToday) "today counts" else "day streak",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+        )
     }
 }
 
